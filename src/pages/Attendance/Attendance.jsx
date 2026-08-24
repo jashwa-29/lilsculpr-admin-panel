@@ -96,24 +96,41 @@ export const Attendance = () => {
   }, [selectedDate, dispatch]);
 
   // ─── HELPER FUNCTIONS ──────────────────────────────────────────────
+  // Maps short/full day names ("Tue", "Tuesday") to day-of-week numbers
+  const DAY_NAME_TO_INDEX = {
+    sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6
+  };
+
   const isBatchActiveOnDate = (batch, dateStr) => {
     if (!batch) return false;
     // Create date in local timezone correctly instead of relying on UTC string parsing which might shift
     const [year, month, day] = dateStr.split('-');
     const dateObj = new Date(year, month - 1, day);
     const dayOfWeek = dateObj.getDay(); // 0=Sun, 1=Mon, ...
+
+    // Flexi batches: derive class days from their schedule or "Tue/Wed" style dayId
+    if (batch.isFlexi || batch.type === 'flexi') {
+      const dayNames = (batch.schedule?.length > 0)
+        ? batch.schedule.map(s => s.day)
+        : String(batch.dayId || '').split('/');
+      const indices = dayNames
+        .map(d => DAY_NAME_TO_INDEX[String(d).trim().slice(0, 3).toLowerCase()])
+        .filter(i => i !== undefined);
+      return indices.length > 0 ? indices.includes(dayOfWeek) : true;
+    }
+
     const dayMap = {
       'monfri': [1, 5],
       'tuethu': [2, 4],
       'satsu':  [0, 6]
     };
-    
+
     const validDays = dayMap[batch.dayId] || [];
-    
+
     if (validDays.length > 0) {
       return validDays.includes(dayOfWeek);
     }
-    
+
     // Fallback for batches without a valid dayId mapping
     return true;
   };
@@ -126,7 +143,17 @@ export const Attendance = () => {
     activeStudents.forEach(student => {
       // Handle both populated batchId objects and plain ObjectId strings
       const rawBatchId = student.batchId?._id || student.batchId;
-      const batchId = rawBatchId || 'unassigned';
+      let batchId = rawBatchId || 'unassigned';
+
+      // Flexi-batch students have no regular batch (batchId is null) -
+      // group them under their flexi batch card (merged into the batches list)
+      if (!rawBatchId) {
+        const flexiId = student.flexiBatchId?._id || student.flexiBatchId;
+        const flexiBatch = flexiId && batches.find(b => String(b._id) === String(flexiId));
+        if (flexiBatch) {
+          batchId = flexiId;
+        }
+      }
       
       // Only filter by date for students with a recognized batch
       if (batchId !== 'unassigned') {
@@ -154,7 +181,7 @@ export const Attendance = () => {
     if (batchId === 'unassigned') {
       return { type: 'unknown', dayId: 'unknown', time: 'Unassigned', label: 'Unassigned Students' };
     }
-    const batch = batches.find(b => b._id === batchId);
+    const batch = batches.find(b => String(b._id) === String(batchId));
     if (!batch) return null;
     return batch;
   };
@@ -428,7 +455,8 @@ export const Attendance = () => {
                 <div className="flex flex-wrap gap-2">
                   {todaysBatches.map(b => (
                     <span key={b._id} className="bg-white px-3 py-1 rounded-full text-sm border border-blue-200 shadow-sm text-blue-700 font-semibold">
-                      {b.dayId === 'monfri' ? 'Mon & Fri' : b.dayId === 'tuethu' ? 'Tue & Thu' : 'Sat & Sun'} · {b.time}
+                      {b.isFlexi ? '🔄 Flexi · ' : ''}
+                      {b.dayId === 'monfri' ? 'Mon & Fri' : b.dayId === 'tuethu' ? 'Tue & Thu' : b.dayId === 'satsu' ? 'Sat & Sun' : b.dayId} · {b.time}
                     </span>
                   ))}
                 </div>
@@ -471,7 +499,9 @@ export const Attendance = () => {
             const pct = marked > 0 ? Math.round((stats.present / marked) * 100) : 0;
             const allMarked = stats.notMarked === 0;
 
-            const batchTypeLabel = batch.type === 'offline' ? '🏫 Offline' : '💻 Online';
+            const batchTypeLabel = batch.type === 'flexi'
+              ? `🔄 Flexi ${batch.classType === 'offline' ? '🏫' : '💻'}`
+              : batch.type === 'offline' ? '🏫 Offline' : '💻 Online';
             const dayLabel = batch.dayId === 'monfri' ? 'Mon & Fri' :
                            batch.dayId === 'tuethu' ? 'Tue & Thu' :
                            batch.dayId === 'satsu' ? 'Sat & Sun' : batch.dayId;

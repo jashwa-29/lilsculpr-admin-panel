@@ -59,7 +59,7 @@ export const StudentCard = ({ student, onClick, onStartLevel }) => {
         </div>
         <div className="flex justify-between">
           <span className="text-muted">🗓️ Batch</span>
-          <span className="font-semibold">{batchLabel}</span>
+          <span className="font-semibold" title={student.batchDisplayFull || student.batchDisplay}>{batchLabel}</span>
         </div>
         <div className="flex justify-between">
           <span className="text-muted">📱 Contact</span>

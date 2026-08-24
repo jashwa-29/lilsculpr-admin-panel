@@ -89,17 +89,18 @@ export const ManageBatches = () => {
 
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
         {batches && batches.map((batch) => {
-          const typeLabel = batch.type === 'offline' ? '🏫 Offline' : '💻 Online';
-          const dayLabel = getDayLabel(batch.dayId);
+          const isFlexi = batch.isFlexi || batch.type === 'flexi';
+          const typeLabel = isFlexi ? '🔄 Flexi' : (batch.type === 'offline' ? '🏫 Offline' : '💻 Online');
+          const dayLabel = isFlexi ? (batch.displayName || `${batch.dayId} · ${batch.time}`) : getDayLabel(batch.dayId);
           
           return (
-            <div key={batch._id} className="card p-5 hover:shadow-lg transition-shadow">
+            <div key={batch._id} className={`card p-5 hover:shadow-lg transition-shadow ${isFlexi ? 'border-2 border-secondary/30' : ''}`}>
               <div className="flex justify-between items-start mb-3">
                 <div>
                   <h4 className="font-bold text-lg">
                     {typeLabel}
                   </h4>
-                  <p className="text-sm text-muted">{dayLabel} · {batch.time}</p>
+                  <p className="text-sm text-muted">{dayLabel}</p>
                 </div>
                 <StatusPill variant={getStatusColor(batch.status)}>
                   {batch.status}
@@ -109,7 +110,7 @@ export const ManageBatches = () => {
               <div className="space-y-2 text-sm">
                 <div className="flex justify-between">
                   <span className="text-muted">Capacity</span>
-                  <span className="font-semibold">{batch.capacity}</span>
+                  <span className="font-semibold">{isFlexi ? 'No Limit' : batch.capacity}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted">Enrolled</span>
@@ -117,12 +118,12 @@ export const ManageBatches = () => {
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted">Seats Left</span>
-                  <span className="font-semibold">{batch.capacity - (batch.enrolledStudents?.length || 0)}</span>
+                  <span className="font-semibold">{isFlexi ? '—' : batch.capacity - (batch.enrolledStudents?.length || 0)}</span>
                 </div>
               </div>
 
               <div className="mt-4 pt-4 border-t border-border flex flex-wrap gap-2">
-                {batch.status !== 'completed' && batch.status !== 'archived' && (
+                {!isFlexi && batch.status !== 'completed' && batch.status !== 'archived' && (
                   <Button 
                     variant="primary" 
                     size="sm" 

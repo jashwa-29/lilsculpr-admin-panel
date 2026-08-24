@@ -10,13 +10,17 @@ export const Sidebar = () => {
     { name: 'Manage Batches', path: '/batches', icon: '📅' },
     { name: 'All Students', path: '/students', icon: '👥' },
     { name: 'Fee Tracking', path: '/fees', icon: '💰' },
+    { name: 'All Payments', path: '/payments', icon: '🧾' },
+    { name: 'Revenue Dashboard', path: '/revenue', icon: '📈' },
     { name: 'Attendance', path: '/attendance', icon: '✅' },
     { name: 'Waitlist', path: '/waitlist', icon: '⏳' },
     { name: 'Compensations', path: '/compensations', icon: '🔄' },
     { name: 'Compensation Requests', path: '/compensation-requests', icon: '📝' },
     { name: 'Birthdays', path: '/birthdays', icon: '🎂' },
+    { name: 'Flexi-Batches', path: '/flexi-batches', icon: '🔄' },
     { name: 'Manage Gallery', path: '/gallery', icon: '🖼️' },
     { name: 'Workshops', path: '/workshops', icon: '🎪' },
+    { name: 'Workshop Mgr', path: '/workshop-manager', icon: '⚙️' },
   ];
 
   return (

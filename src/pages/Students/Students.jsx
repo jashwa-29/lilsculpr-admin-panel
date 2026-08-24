@@ -46,6 +46,45 @@ export const Students = () => {
   const [formError, setFormError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   
+  // ─── FLEXI-BATCH STATE ────────────────────────────────────────────────
+  const [batchMode, setBatchMode] = useState('regular'); // 'regular' | 'flexi'
+  const [flexiClassType, setFlexiClassType] = useState('offline');
+  const [flexiSelectedDays, setFlexiSelectedDays] = useState([]);
+  const [flexiTime, setFlexiTime] = useState('');
+  const [flexiNotes, setFlexiNotes] = useState('');
+
+  const FLEXI_DAY_OPTIONS = [
+    { id: 'Monday', label: 'Monday' },
+    { id: 'Tuesday', label: 'Tuesday' },
+    { id: 'Wednesday', label: 'Wednesday' },
+    { id: 'Thursday', label: 'Thursday' },
+    { id: 'Friday', label: 'Friday' },
+    { id: 'Saturday', label: 'Saturday' },
+    { id: 'Sunday', label: 'Sunday' },
+  ];
+  const FLEXI_TIME_OPTIONS = [
+    { value: '11:00 AM', label: '11:00 AM – 12:00 PM', start: '11:00 AM', end: '12:00 PM' },
+    { value: '12:00 PM', label: '12:00 PM – 1:00 PM', start: '12:00 PM', end: '1:00 PM' },
+    { value: '2:00 PM', label: '2:00 PM – 3:00 PM', start: '2:00 PM', end: '3:00 PM' },
+    { value: '3:00 PM', label: '3:00 PM – 4:00 PM', start: '3:00 PM', end: '4:00 PM' },
+    { value: '4:00 PM', label: '4:00 PM – 5:00 PM', start: '4:00 PM', end: '5:00 PM' },
+    { value: '5:00 PM', label: '5:00 PM – 6:00 PM', start: '5:00 PM', end: '6:00 PM' },
+    { value: '6:00 PM', label: '6:00 PM – 7:00 PM', start: '6:00 PM', end: '7:00 PM' },
+  ];
+
+  const toggleFlexiDay = (day) => {
+    setFlexiSelectedDays(prev => {
+      if (prev.some(d => d.id === day.id)) {
+        return prev.filter(d => d.id !== day.id);
+      }
+      if (prev.length >= 2) {
+        alert('You can select a maximum of 2 flexi days.');
+        return prev;
+      }
+      return [...prev, day];
+    });
+  };
+  
   // ─── DOB VALIDATION STATE ─────────────────────────────────────────────
   const [dobError, setDobError] = useState('');
   const [ageAutoCalcMsg, setAgeAutoCalcMsg] = useState('');
@@ -165,17 +204,17 @@ export const Students = () => {
   const filteredStudents = useMemo(() => {
     let filtered = students;
 
+    const matchesBatch = (s, filterId) => {
+      const sid = s.batchId?._id || s.batchId;
+      const fbid = s.flexiBatchId?._id || s.flexiBatchId;
+      return String(sid) === String(filterId) || String(fbid) === String(filterId);
+    };
+
     // Handle both populated batchId objects and plain string IDs
     if (batchIdFilter) {
-      filtered = filtered.filter(s => {
-        const sid = s.batchId?._id || s.batchId;
-        return String(sid) === String(batchIdFilter);
-      });
+      filtered = filtered.filter(s => matchesBatch(s, batchIdFilter));
     } else if (filter !== 'all') {
-      filtered = filtered.filter(s => {
-        const sid = s.batchId?._id || s.batchId;
-        return String(sid) === String(filter);
-      });
+      filtered = filtered.filter(s => matchesBatch(s, filter));
     }
 
     filtered = filtered.filter(s => s.status !== 'cancelled');
@@ -282,6 +321,11 @@ export const Students = () => {
   };
 
   const calculateAmount = () => {
+    if (batchMode === 'flexi') {
+      const base = flexiClassType === 'offline' ? FEES_MONTHLY.offline : FEES_MONTHLY.online;
+      const kit = formData.kitOptIn ? KIT_FEE : 0;
+      return base + kit;
+    }
     if (!formData.batchId) return 0;
     const batch = batches.find(b => b._id === formData.batchId);
     if (!batch) return 0;
@@ -331,8 +375,14 @@ export const Students = () => {
 
     const { batchId, childName, parentName, contact1, paymentMethod, paymentStatus, currentLevel } = formData;
     
-    if (!batchId) {
+    if (batchMode !== 'flexi' && !batchId) {
       setFormError('Please select a Batch.');
+      setIsSubmitting(false);
+      return;
+    }
+
+    if (batchMode === 'flexi' && (flexiSelectedDays.length < 2 || !flexiTime)) {
+      setFormError('Please select at least 2 days and 1 time slot for the flexi-batch.');
       setIsSubmitting(false);
       return;
     }
@@ -358,14 +408,34 @@ export const Students = () => {
       if (photoInput && photoInput.files && photoInput.files[0]) {
         submissionData.append('photo', photoInput.files[0]);
       }
-      
-      const selectedBatch = batches.find(b => b._id === batchId);
-      submissionData.append('slotKey', `${selectedBatch.type}|${selectedBatch.dayId}|${selectedBatch.time}`);
-      submissionData.append('classType', selectedBatch.type);
-      submissionData.append('dayId', selectedBatch.dayId);
-      submissionData.append('time', selectedBatch.time);
-      submissionData.append('batchId', batchId);
-      submissionData.append('amountPaid', calculateAmount());
+
+      if (batchMode === 'flexi') {
+        // ═══ FLEXI-BATCH SUBMISSION ═══
+        const timeSlot = FLEXI_TIME_OPTIONS.find(t => t.value === flexiTime);
+        const timeLabel = timeSlot ? timeSlot.label : flexiTime;
+        const schedule = flexiSelectedDays.map(d => ({
+          day: d.id,
+          time: timeLabel,
+          timeStart: timeSlot ? timeSlot.start : flexiTime,
+          timeEnd: timeSlot ? timeSlot.end : flexiTime,
+        }));
+        submissionData.append('batchType', 'flexi');
+        submissionData.append('flexiSchedule', JSON.stringify(schedule));
+        submissionData.append('flexiNotes', flexiNotes || '');
+        submissionData.append('classType', flexiClassType);
+        submissionData.append('dayId', schedule[0].day);
+        submissionData.append('time', schedule[0].time);
+        submissionData.append('slotKey', `flexi|${schedule.map(s => s.day).join('+')}`);
+        submissionData.append('amountPaid', calculateAmount());
+      } else {
+        const selectedBatch = batches.find(b => b._id === batchId);
+        submissionData.append('slotKey', `${selectedBatch.type}|${selectedBatch.dayId}|${selectedBatch.time}`);
+        submissionData.append('classType', selectedBatch.type);
+        submissionData.append('dayId', selectedBatch.dayId);
+        submissionData.append('time', selectedBatch.time);
+        submissionData.append('batchId', batchId);
+        submissionData.append('amountPaid', calculateAmount());
+      }
       
       // Payment details
       submissionData.append('paymentMethod', paymentMethod);
@@ -399,6 +469,11 @@ export const Students = () => {
         paymentStatus: 'completed',
         currentLevel: 0,
       });
+      setBatchMode('regular');
+      setFlexiClassType('offline');
+      setFlexiSelectedDays([]);
+      setFlexiTime('');
+      setFlexiNotes('');
       
       // Reset validation states
       setDobError('');
@@ -693,62 +768,179 @@ export const Students = () => {
               />
             </div>
 
-            <div className="md:col-span-2">
-              <label className="block text-sm font-semibold mb-1">
-                Assign to Batch <span className="text-red-500">*</span>
-              </label>
-              <select
-                name="batchId"
-                value={formData.batchId}
-                onChange={(e) => {
-                  handleFormChange(e);
-                  handleBatchChange(e);
-                }}
-                className="w-full px-3 py-2 border border-[#e8e4f0] rounded-lg focus:outline-none focus:ring-2 focus:ring-secondary bg-white"
-                required
-              >
-                <option value="">Select a batch…</option>
-                
-                {/* ═══ GROUP: OFFLINE BATCHES ═══ */}
-                {Array.isArray(batches) && batches.filter(b => 
-                  (b.status === 'active' || b.status === 'filling') && b.type === 'offline'
-                ).length > 0 && (
-                  <optgroup label="🏫 Offline Batches">
-                    {batches.filter(b => 
-                      (b.status === 'active' || b.status === 'filling') && b.type === 'offline'
-                    ).map((b) => {
-                      const displayName = getBatchShortName(b);
-                      return (
-                        <option key={b._id} value={b._id}>
-                          {displayName} ({b.enrolledStudents?.length || 0}/{b.capacity})
-                        </option>
-                      );
-                    })}
-                  </optgroup>
-                )}
-                
-                {/* ═══ GROUP: ONLINE BATCHES ═══ */}
-                {Array.isArray(batches) && batches.filter(b => 
-                  (b.status === 'active' || b.status === 'filling') && b.type === 'online'
-                ).length > 0 && (
-                  <optgroup label="💻 Online Batches">
-                    {batches.filter(b => 
-                      (b.status === 'active' || b.status === 'filling') && b.type === 'online'
-                    ).map((b) => {
-                      const displayName = getBatchShortName(b);
-                      return (
-                        <option key={b._id} value={b._id}>
-                          {displayName} ({b.enrolledStudents?.length || 0}/{b.capacity})
-                        </option>
-                      );
-                    })}
-                  </optgroup>
-                )}
-              </select>
-              <p className="text-xs text-muted mt-1">
-                Batches are grouped by type (Offline/Online) for easier selection.
-              </p>
+            {/* ═══ BATCH MODE: Regular vs Flexi ═══ */}
+            <div className="md:col-span-2 mt-2">
+              <h4 className="text-secondary text-sm font-bold uppercase tracking-wider border-b-2 border-dashed border-[#e8e4f0] pb-2 mb-3">
+                📋 Batch Mode
+              </h4>
             </div>
+
+            <div className="md:col-span-2">
+              <div className="flex gap-3 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => setBatchMode('regular')}
+                  className={`flex-1 min-w-[160px] px-4 py-3 rounded-xl text-sm font-bold border-2 transition-all ${
+                    batchMode === 'regular'
+                      ? 'border-primary bg-primary-light text-primary-dark shadow-md'
+                      : 'border-[#e8e4f0] bg-white text-muted hover:border-primary'
+                  }`}
+                >
+                  📅 Regular Batch
+                  <span className="block text-xs font-medium opacity-70 mt-0.5">Fixed schedule</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBatchMode('flexi')}
+                  className={`flex-1 min-w-[160px] px-4 py-3 rounded-xl text-sm font-bold border-2 transition-all ${
+                    batchMode === 'flexi'
+                      ? 'border-primary bg-primary-light text-primary-dark shadow-md'
+                      : 'border-[#e8e4f0] bg-white text-muted hover:border-primary'
+                  }`}
+                >
+                  🔄 Flexi-Batch
+                  <span className="block text-xs font-medium opacity-70 mt-0.5">Choose any 2 days & time</span>
+                </button>
+              </div>
+            </div>
+
+            {batchMode === 'regular' ? (
+              <div className="md:col-span-2">
+                <label className="block text-sm font-semibold mb-1">
+                  Assign to Batch <span className="text-red-500">*</span>
+                </label>
+                <select
+                  name="batchId"
+                  value={formData.batchId}
+                  onChange={(e) => {
+                    handleFormChange(e);
+                    handleBatchChange(e);
+                  }}
+                  className="w-full px-3 py-2 border border-[#e8e4f0] rounded-lg focus:outline-none focus:ring-2 focus:ring-secondary bg-white"
+                  required
+                >
+                  <option value="">Select a batch…</option>
+                  
+                  {/* ═══ GROUP: OFFLINE BATCHES ═══ */}
+                  {Array.isArray(batches) && batches.filter(b => 
+                    (b.status === 'active' || b.status === 'filling') && b.type === 'offline'
+                  ).length > 0 && (
+                    <optgroup label="🏫 Offline Batches">
+                      {batches.filter(b => 
+                        (b.status === 'active' || b.status === 'filling') && b.type === 'offline'
+                      ).map((b) => {
+                        const displayName = getBatchShortName(b);
+                        return (
+                          <option key={b._id} value={b._id}>
+                            {displayName} ({b.enrolledStudents?.length || 0}/{b.capacity})
+                          </option>
+                        );
+                      })}
+                    </optgroup>
+                  )}
+                  
+                  {/* ═══ GROUP: ONLINE BATCHES ═══ */}
+                  {Array.isArray(batches) && batches.filter(b => 
+                    (b.status === 'active' || b.status === 'filling') && b.type === 'online'
+                  ).length > 0 && (
+                    <optgroup label="💻 Online Batches">
+                      {batches.filter(b => 
+                        (b.status === 'active' || b.status === 'filling') && b.type === 'online'
+                      ).map((b) => {
+                        const displayName = getBatchShortName(b);
+                        return (
+                          <option key={b._id} value={b._id}>
+                            {displayName} ({b.enrolledStudents?.length || 0}/{b.capacity})
+                          </option>
+                        );
+                      })}
+                    </optgroup>
+                  )}
+                </select>
+                <p className="text-xs text-muted mt-1">
+                  Batches are grouped by type (Offline/Online) for easier selection.
+                </p>
+              </div>
+            ) : (
+              <>
+                {/* ═══ FLEXI-BATCH SCHEDULE ═══ */}
+                <div className="md:col-span-2">
+                  <label className="block text-sm font-semibold mb-1">
+                    Class Type <span className="text-red-500">*</span>
+                  </label>
+                  <select
+                    value={flexiClassType}
+                    onChange={(e) => setFlexiClassType(e.target.value)}
+                    className="w-full px-3 py-2 border border-[#e8e4f0] rounded-lg focus:outline-none focus:ring-2 focus:ring-secondary bg-white"
+                  >
+                    <option value="offline">🏫 Offline (Chennai) — ₹2,500 / month</option>
+                    <option value="online">💻 Online (Live) — ₹2,200 / month</option>
+                  </select>
+                </div>
+
+                <div className="md:col-span-2">
+                  <label className="block text-sm font-semibold mb-1">
+                    Select 2 Days <span className="text-red-500">*</span>
+                  </label>
+                  <div className="flex gap-2 flex-wrap">
+                    {FLEXI_DAY_OPTIONS.map(day => (
+                      <button
+                        key={day.id}
+                        type="button"
+                        onClick={() => toggleFlexiDay(day)}
+                        className={`px-3 py-2 rounded-lg text-xs font-bold border-2 transition-all ${
+                          flexiSelectedDays.some(d => d.id === day.id)
+                            ? 'border-primary bg-primary-light text-primary-dark'
+                            : 'border-[#e8e4f0] bg-white text-muted hover:border-primary'
+                        }`}
+                      >
+                        📅 {day.label}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-xs text-muted mt-1">Select any 2 days for the flexi-batch.</p>
+                </div>
+
+                <div className="md:col-span-2">
+                  <label className="block text-sm font-semibold mb-1">
+                    Select Time Slot <span className="text-red-500">*</span>
+                  </label>
+                  <div className="flex gap-2 flex-wrap">
+                    {FLEXI_TIME_OPTIONS.map(time => (
+                      <button
+                        key={time.value}
+                        type="button"
+                        onClick={() => setFlexiTime(time.value)}
+                        className={`px-3 py-2 rounded-lg text-xs font-bold border-2 transition-all ${
+                          flexiTime === time.value
+                            ? 'border-primary bg-primary-light text-primary-dark'
+                            : 'border-[#e8e4f0] bg-white text-muted hover:border-primary'
+                        }`}
+                      >
+                        ⏰ {time.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="md:col-span-2">
+                  <label className="block text-sm font-semibold mb-1">Notes</label>
+                  <textarea
+                    value={flexiNotes}
+                    onChange={(e) => setFlexiNotes(e.target.value)}
+                    rows="2"
+                    placeholder="Any special notes..."
+                    className="w-full px-3 py-2 border border-[#e8e4f0] rounded-lg focus:outline-none focus:ring-2 focus:ring-secondary"
+                  />
+                </div>
+
+                {flexiSelectedDays.length >= 2 && flexiTime && (
+                  <div className="md:col-span-2 p-3 rounded-lg text-sm" style={{ background: '#e8f4fd', border: '1px solid #b8d4e8', color: '#1a5276' }}>
+                    <strong>Flexi Schedule:</strong> {flexiSelectedDays.map(d => d.label).join(' & ')} at {FLEXI_TIME_OPTIONS.find(t => t.value === flexiTime)?.label || flexiTime}
+                  </div>
+                )}
+              </>
+            )}
 
             {/* ═══ Payment Section ═══ */}
             <div className="md:col-span-2 mt-2">
@@ -769,7 +961,9 @@ export const Students = () => {
                   className="w-full px-3 py-2 border-none outline-none font-bold text-gray-700 bg-gray-50 cursor-default"
                 />
                 <span className="bg-gray-100 px-4 py-2 text-xs text-muted whitespace-nowrap">
-                  {formData.batchId && Array.isArray(batches) && batches.find(b => b._id === formData.batchId)?.type === 'offline' ? 'Offline' : 'Online'}
+                  {batchMode === 'flexi'
+                    ? (flexiClassType === 'offline' ? 'Offline' : 'Online')
+                    : (formData.batchId && Array.isArray(batches) && batches.find(b => b._id === formData.batchId)?.type === 'offline' ? 'Offline' : 'Online')}
                   {formData.kitOptIn ? ' + Kit' : ''}
                 </span>
               </div>

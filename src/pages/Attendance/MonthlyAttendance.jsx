@@ -6,8 +6,12 @@ import { useNavigate } from 'react-router-dom';
 import { fetchStudents } from '../../store/slices/studentSlice';
 import { fetchBatches } from '../../store/slices/batchSlice';
 import { fetchAttendance, saveAttendance } from '../../store/slices/attendanceSlice';
-import { fetchCompensationsAdmin } from '../../store/slices/compensationSlice';
+import { fetchCompensationsAdmin, createManualCompensation } from '../../store/slices/compensationSlice';
 import { Button, StatusPill } from '../../components/common';
+
+// Helper: compare a compensation's studentId (populated object OR plain id) with a student id
+const compMatchesStudent = (comp, studentId) =>
+  String(comp.studentId?._id || comp.studentId) === String(studentId);
 
 // Helper: Get the day of week for a given date
 const getDayOfWeek = (dateStr) => {
@@ -15,12 +19,24 @@ const getDayOfWeek = (dateStr) => {
   return date.getDay(); // 0=Sun, 1=Mon, ..., 6=Sat
 };
 
+// Maps short/full day names ("Tue", "Tuesday") to day-of-week numbers
+const DAY_NAME_TO_NUM = {
+  sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6
+};
+
 // Helper: Check if a date is on a specific day of week
 const isDayOfWeek = (dateStr, dayId) => {
+  if (!dayId) return false;
   const day = getDayOfWeek(dateStr);
   if (dayId === 'monfri') return day === 1 || day === 5;
   if (dayId === 'tuethu') return day === 2 || day === 4;
   if (dayId === 'satsu') return day === 6 || day === 0;
+  // Flexi-style dayIds like "Tue/Wed" (short or full day names)
+  const tokens = String(dayId)
+    .split('/')
+    .map(t => DAY_NAME_TO_NUM[t.trim().slice(0, 3).toLowerCase()])
+    .filter(t => t !== undefined);
+  if (tokens.length > 0) return tokens.includes(day);
   // Fallback for batches without a recognized dayId mapping
   return true;
 };
@@ -155,22 +171,62 @@ export const MonthlyAttendance = () => {
     }
   };
 
+  // ─── MANUAL COMPENSATION BOOKING ───────────────────────────────────
+  const [bookingCell, setBookingCell] = useState(null); // `${sid}|${date}` while request is in flight
+
+  const refreshCompensations = () => {
+    const [year, month] = selectedMonth.split('-');
+    const startDate = `${year}-${month}-01`;
+    const lastDay = new Date(year, month, 0).getDate();
+    dispatch(fetchCompensationsAdmin({ startDate, endDate: `${year}-${month}-${String(lastDay).padStart(2, '0')}` }));
+  };
+
+  const bookManualCompensation = async (studentId, date, studentName) => {
+    if (bookingCell) return;
+
+    // "C" means the compensation class was attended (present).
+    // Past/today bookings are recorded as Attended right away;
+    // future dates are scheduled as Booked until the class happens.
+    const isPastOrToday = date <= new Date().toISOString().split('T')[0];
+    const nextStatus = isPastOrToday ? 'Attended' : 'Booked';
+
+    const confirmBook = window.confirm(
+      isPastOrToday
+        ? `➕ Mark compensation class as ATTENDED?\n\nStudent: ${studentName}\nDate: ${date}\n\nThis adds a blue "C" (= present) in the register and records it as Attended.`
+        : `➕ Schedule a compensation class?\n\nStudent: ${studentName}\nDate: ${date}\n\nIt will show as "C" in the register and stay Booked until the class date.`
+    );
+    if (!confirmBook) return;
+
+    setBookingCell(`${studentId}|${date}`);
+    try {
+      await dispatch(createManualCompensation({ studentId, date, status: nextStatus })).unwrap();
+      refreshCompensations();
+    } catch (err) {
+      console.error('Manual compensation booking failed:', err);
+      alert('❌ ' + (err?.response?.data?.error || err?.message || 'Failed to book compensation'));
+    } finally {
+      setBookingCell(null);
+    }
+  };
+
   // ─── FILTERED STUDENTS ─────────────────────────────────────────────
   // Only show students from the selected batch
   const filteredStudents = useMemo(() => {
     let result = students.filter(s => s.status === 'active' || s.status === 'paused');
     
-    // Handle both populated batchId objects and plain ObjectId strings
+    // Handle populated batchId objects, plain ObjectId strings, and flexi batches
     if (selectedBatch !== 'all') {
       result = result.filter(s => {
         const studentBatchId = s.batchId?._id || s.batchId;
-        return String(studentBatchId) === String(selectedBatch);
+        if (studentBatchId && String(studentBatchId) === String(selectedBatch)) return true;
+        const studentFlexiId = s.flexiBatchId?._id || s.flexiBatchId;
+        return studentFlexiId && String(studentFlexiId) === String(selectedBatch);
       });
     }
     
     result.sort((a, b) => {
-      const aBatch = String(a.batchId?._id || a.batchId || '');
-      const bBatch = String(b.batchId?._id || b.batchId || '');
+      const aBatch = String(a.batchId?._id || a.batchId || a.flexiBatchId?._id || a.flexiBatchId || '');
+      const bBatch = String(b.batchId?._id || b.batchId || b.flexiBatchId?._id || b.flexiBatchId || '');
       if (aBatch !== bBatch) {
         return aBatch.localeCompare(bBatch);
       }
@@ -192,8 +248,30 @@ export const MonthlyAttendance = () => {
     if (student.batchId && typeof student.batchId === 'object' && student.batchId._id) {
       return student.batchId;
     }
-    // Otherwise look it up in the batches list
-    return batches.find(b => String(b._id) === String(student.batchId));
+    if (student.batchId) {
+      // Otherwise look it up in the batches list
+      return batches.find(b => String(b._id) === String(student.batchId));
+    }
+
+    // Flexi-batch students: batchId is null - resolve via their flexi batch
+    const flexiId = student.flexiBatchId?._id || student.flexiBatchId;
+    if (flexiId) {
+      const merged = batches.find(b => String(b._id) === String(flexiId));
+      if (merged) return merged;
+      // Inactive/missing flexi batch - build a minimal stand-in from student fields
+      const fb = typeof student.flexiBatchId === 'object' ? student.flexiBatchId : null;
+      if (fb) {
+        return {
+          _id: fb._id || flexiId,
+          type: 'flexi',
+          dayId: student.dayId || '',
+          time: student.time || '',
+          isFlexi: true,
+          classType: fb.classType || student.classType
+        };
+      }
+    }
+    return null;
   };
 
   const getStudentDayId = (studentId) => {
@@ -246,7 +324,7 @@ export const MonthlyAttendance = () => {
 
     // 2. Add compensation days
     const studentCompensations = compensations.filter(c =>
-      String(c.studentId) === String(studentId) && c.status !== 'Missed'
+      compMatchesStudent(c, studentId) && c.status !== 'Missed'
     );
     studentCompensations.forEach(comp => {
       const compDate = comp.date;
@@ -274,7 +352,7 @@ export const MonthlyAttendance = () => {
   const getAttendanceStatus = (studentId, date) => {
     // 1. Check if this is a compensation day
     const comp = compensations.find(c =>
-      String(c.studentId) === String(studentId) && c.date === date
+      compMatchesStudent(c, studentId) && c.date === date
     );
 
     // 2. If it's a compensation, use the compensation's status
@@ -305,7 +383,7 @@ export const MonthlyAttendance = () => {
   const toggleAttendance = (studentId, date) => {
     // Prevent toggling if it's a compensation day
     const isCompensation = compensations.some(c =>
-      String(c.studentId) === String(studentId) && c.date === date
+      compMatchesStudent(c, studentId) && c.date === date
     );
     if (isCompensation) {
       alert('This is a compensation class. Please use the Compensations tab to update its status.');
@@ -338,7 +416,7 @@ export const MonthlyAttendance = () => {
       if (dayId && isDayOfWeek(date, dayId)) {
         // Check if it's a compensation day for this student
         const isCompensation = compensations.some(c =>
-          String(c.studentId) === String(sid) && c.date === date
+          compMatchesStudent(c, sid) && c.date === date
         );
         if (!isCompensation) {
           const key = `${sid}|${date}`;
@@ -413,6 +491,13 @@ export const MonthlyAttendance = () => {
   }, [selectedMonth]);
 
   const isDateRelevantForFilter = (dateStr) => {
+    // A date with a booked/attended compensation for any visible student is always relevant,
+    // even if it falls outside every batch's regular days
+    const hasCompensation = filteredStudents.some(s =>
+      compensations.some(c => compMatchesStudent(c, s._id || s.id) && c.date === dateStr && c.status !== 'Missed')
+    );
+    if (hasCompensation) return true;
+
     const day = getDayOfWeek(dateStr);
     if (selectedBatch === 'all') {
       return filteredStudents.some(s => {
@@ -529,7 +614,7 @@ export const MonthlyAttendance = () => {
               <option value="all">📚 All Batches</option>
               {batches.map(b => (
                 <option key={b._id} value={b._id}>
-                  {b.type === 'offline' ? '🏫' : '💻'} {b.dayId} {b.time}
+                  {b.type === 'offline' ? '🏫' : b.type === 'flexi' ? '🔄' : '💻'} {b.dayId} {b.time}
                   {' ('}{(b.enrolledStudents?.length || 0)} students{')'}
                 </option>
               ))}
@@ -582,7 +667,10 @@ export const MonthlyAttendance = () => {
           </span>
           <span className="flex items-center gap-1 text-blue-600">
             <span className="inline-block w-4 h-4 rounded-full bg-blue-100 border border-blue-300" />
-            <span className="font-semibold">Compensation Class</span>
+            <span className="font-semibold">Compensation (C)</span>
+          </span>
+          <span className="text-muted text-xs ml-2">
+            Tip: click a gray <span className="font-bold text-blue-500">+</span> cell on any day to book an extra compensation class
           </span>
           <span className="text-muted text-xs ml-2">
             {selectedBatch !== 'all' ? (
@@ -755,9 +843,9 @@ export const MonthlyAttendance = () => {
                 filteredStudents.map((student) => {
                   const sid = student._id || student.id;
                   const stats = getStudentStats(sid);
-                  const batch = batches.find(b => b._id === student.batchId);
+                  const batch = getStudentBatch(sid);
                   const batchLabel = batch 
-                    ? `${batch.type === 'offline' ? '🏫' : '💻'} ${batch.dayId} ${batch.time}`
+                    ? `${batch.type === 'offline' ? '🏫' : batch.type === 'flexi' ? '🔄' : '💻'} ${batch.dayId} ${batch.time}`
                     : 'Unassigned';
                   
                   const studentDays = getRelevantDays(sid);
@@ -778,12 +866,50 @@ export const MonthlyAttendance = () => {
                         const status = getAttendanceStatus(sid, day.date);
                         const isPending = pendingChanges[`${sid}|${day.date}`] !== undefined;
                         const isClassDay = studentDays.some(d => d.date === day.date);
-                        const isCompensation = studentDays.some(d => d.date === day.date && d.isCompensation === true);
-                        
+                        const compEntry = studentDays.find(d => d.date === day.date && d.isCompensation === true);
+                        const bookingThis = bookingCell === `${sid}|${day.date}`;
+
+                        // Compensation class: always shown as a blue "C" cell, on any day
+                        if (compEntry) {
+                          return (
+                            <td
+                              key={`${sid}|${day.date}`}
+                              className="px-1 py-1.5 text-center cursor-default"
+                              title={`${student.childName} - ${day.date}: Compensation class (${compEntry.compensationStatus || 'Booked'})`}
+                            >
+                              <div className="w-7 h-7 rounded-full flex items-center justify-center mx-auto text-xs font-bold bg-blue-100 text-blue-800 border-2 border-blue-400">
+                                C
+                              </div>
+                            </td>
+                          );
+                        }
+
+                        // Non-class day: clickable to manually book a compensation on any date
+                        if (!isClassDay) {
+                          return (
+                            <td
+                              key={`${sid}|${day.date}`}
+                              className={`px-1 py-1.5 text-center transition-colors ${
+                                bookingThis ? 'cursor-wait' : 'cursor-pointer hover:bg-blue-50 group'
+                              }`}
+                              onClick={() => !bookingThis && bookManualCompensation(sid, day.date, student.childName)}
+                              title={bookingThis
+                                ? 'Booking compensation...'
+                                : `${student.childName} - ${day.date}: Click to book a compensation class`}
+                            >
+                              <span className={`text-xs font-bold transition-colors ${
+                                bookingThis ? 'text-blue-400 animate-pulse' : 'text-gray-300 group-hover:text-blue-500'
+                              }`}>
+                                +
+                              </span>
+                            </td>
+                          );
+                        }
+
                         let bgColor = 'bg-gray-100 hover:bg-gray-200';
                         let textColor = 'text-gray-400';
                         let label = '—';
-                        
+
                         if (status === 'P') {
                           bgColor = 'bg-green-500 hover:bg-green-600 text-white';
                           textColor = 'text-white';
@@ -794,52 +920,18 @@ export const MonthlyAttendance = () => {
                           label = 'A';
                         }
 
-                        // If it's a compensation day, change the background
-                        if (isCompensation && isClassDay) {
-                          bgColor = 'bg-blue-200 hover:bg-blue-300';
-                          textColor = 'text-blue-800';
-                          if (status === 'P') {
-                            label = 'P*';
-                            bgColor = 'bg-blue-300 hover:bg-blue-400';
-                          } else if (status === 'A') {
-                            label = 'A*';
-                            bgColor = 'bg-blue-200 hover:bg-blue-300';
-                          } else {
-                            label = 'C'; // 'C' for Compensation booked
-                            bgColor = 'bg-blue-100 hover:bg-blue-200';
-                          }
-                        }
-
-                        if (!isClassDay) {
-                          return (
-                            <td 
-                              key={`${sid}|${day.date}`}
-                              className="px-1 py-1.5 text-center bg-gray-50"
-                            >
-                              <span className="text-xs text-gray-300">—</span>
-                            </td>
-                          );
-                        }
-
                         return (
                           <td 
                             key={`${sid}|${day.date}`}
                             className={`px-1 py-1.5 text-center cursor-pointer transition-colors ${
                               isPending ? 'ring-2 ring-yellow-400 ring-inset' : ''
-                            } ${isCompensation ? 'cursor-default' : ''}`}
-                            onClick={() => {
-                              if (!isCompensation) {
-                                toggleAttendance(sid, day.date);
-                              }
-                            }}
-                            title={`${student.childName} - ${day.date}: ${status || 'Not Marked'}${isPending ? ' (Unsaved)' : ''}${isCompensation ? ' (Compensation Class)' : ''}`}
+                            }`}
+                            onClick={() => toggleAttendance(sid, day.date)}
+                            title={`${student.childName} - ${day.date}: ${status || 'Not Marked'}${isPending ? ' (Unsaved)' : ''}`}
                           >
-                            <div className={`w-7 h-7 rounded-full flex items-center justify-center mx-auto text-xs font-bold transition-all ${bgColor} ${textColor} ${isPending ? 'scale-110' : ''} ${isCompensation ? 'border-2 border-blue-400' : ''}`}>
+                            <div className={`w-7 h-7 rounded-full flex items-center justify-center mx-auto text-xs font-bold transition-all ${bgColor} ${textColor} ${isPending ? 'scale-110' : ''}`}>
                               {label}
                             </div>
-                            {isCompensation && (
-                              <div className="text-[8px] text-blue-600 font-semibold">C</div>
-                            )}
                           </td>
                         );
                       })}
@@ -907,7 +999,7 @@ export const MonthlyAttendance = () => {
               )}
             </span>
             <span className="ml-2 text-blue-600">
-              · {compensations.filter(c => filteredStudents.some(s => String(s._id) === String(c.studentId))).length} compensation(s)
+              · {compensations.filter(c => filteredStudents.some(s => compMatchesStudent(c, s._id || s.id))).length} compensation(s)
             </span>
           </div>
           <div className="flex gap-4">

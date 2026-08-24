@@ -121,7 +121,24 @@ export const StudentModal = ({ isOpen, onClose, student, onStartLevel, onStudent
     return `${typeLabel} · ${dayLabel} · ${batch.time}`;
   };
   
-  const batchLabel = getBatchDisplayName(student.batchId);
+  const isFlexiStudent = student.isFlexiBatch || student.dayId === 'flexi';
+
+  const getFlexiLabel = () => {
+    if (typeof student.batchDisplay === 'string' && student.batchDisplay && student.batchDisplay !== 'Unassigned') {
+      return student.batchDisplay;
+    }
+    if (student.batchDisplayName) return student.batchDisplayName;
+    const flexi = student.flexiBatchId;
+    if (flexi && flexi.schedule) {
+      const days = flexi.schedule.map(s => s.day).join(' & ');
+      const time = flexi.schedule[0]?.time || '';
+      return `${days} at ${time}`;
+    }
+    const label = `${student.dayId || ''} at ${student.time || ''}`.trim();
+    return label || 'Flexi-Batch';
+  };
+
+  const batchLabel = isFlexiStudent ? getFlexiLabel() : getBatchDisplayName(student.batchId);
   
   const isPaymentCompleted = student.paymentStatus === 'Completed' || student.razorpayPaymentId;
   const isPaymentPending = student.paymentStatus === 'Pending' || 
@@ -1102,8 +1119,31 @@ export const StudentModal = ({ isOpen, onClose, student, onStartLevel, onStudent
           </div>
           <div className="flex justify-between">
             <span className="text-muted">Batch</span>
-            <span>{batchLabel}</span>
+            <span title={student.batchDisplayFull || student.batchDisplay}>{batchLabel}</span>
           </div>
+          {isFlexiStudent && (student.flexiSchedule || student.flexiBatchId?.schedule) && (
+            <div className="rounded-lg p-2 mt-1" style={{ background: '#f8f0ff', border: '1px solid #d4b8e8' }}>
+              <div className="text-xs font-bold text-purple-700 mb-1">📅 Flexi-Batch Schedule</div>
+              {(student.flexiSchedule || student.flexiBatchId.schedule).map((s, i) => {
+                const shortMap = {
+                  'Monday': 'Mon', 'Tuesday': 'Tue', 'Wednesday': 'Wed', 'Thursday': 'Thu',
+                  'Friday': 'Fri', 'Saturday': 'Sat', 'Sunday': 'Sun'
+                };
+                return (
+                  <div key={i} className="flex justify-between text-xs py-0.5">
+                    <span className="font-semibold text-gray-700">
+                      {shortMap[s.day] || s.day}
+                      <span className="text-[10px] text-gray-400 font-normal ml-1">({s.day})</span>
+                    </span>
+                    <span className="text-muted">{s.time}</span>
+                  </div>
+                );
+              })}
+              <div className="mt-1 text-[10px] text-purple-600 font-semibold">
+                {student.flexiBatchId?.classType === 'offline' ? '🏫 Offline' : '💻 Online'} · Status: {student.flexiBatchId?.status || student.flexiStatus || 'active'}
+              </div>
+            </div>
+          )}
           <div className="flex justify-between">
             <span className="text-muted">Enrollment Kit</span>
             <StatusPill variant={student.kitOptIn ? 'green' : 'gray'}>

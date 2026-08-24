@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
-import { Table } from '../../components/common/Table';
+import { Table, Modal } from '../../components/common';
 import { fetchStudents } from '../../store/slices/studentSlice';
 import { fetchFeesForMonth } from '../../store/slices/feeSlice';
 import { fetchBatches } from '../../store/slices/batchSlice';
@@ -16,6 +16,52 @@ export const Fees = () => {
 
   const [feeMonth, setFeeMonth] = useState('');
   const [feeYear, setFeeYear] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+
+  // ─── PAYMENT HISTORY MODAL ───────────────────────────────────────
+  const [historyStudent, setHistoryStudent] = useState(null);
+  const [studentFees, setStudentFees] = useState([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+
+  const openHistory = async (s) => {
+    setHistoryStudent(s);
+    setStudentFees([]);
+    setHistoryLoading(true);
+    try {
+      const sid = s._id || s.id;
+      const response = await api.get(`/enrollment/students/${sid}/fees`);
+      const rawFees = response.data?.fees || [];
+
+      // Fallback enrichment for old records that predate the order/payment ID fields:
+      // enrollment month → copy from student; others → parse from notes
+      const feeStartParts = (s.feeStartMonth || '').trim().split(/\s+/);
+      const enrollMonth = feeStartParts[0] || null;
+      const enrollYear = feeStartParts[1] ? Number(feeStartParts[1]) : null;
+
+      const fees = rawFees.map(f => {
+        const rec = { ...f };
+        if (!rec.razorpayOrderId && enrollMonth && rec.month === enrollMonth && Number(rec.year) === enrollYear) {
+          rec.razorpayOrderId = s.razorpayOrderId || null;
+        }
+        if (!rec.razorpayPaymentId && enrollMonth && rec.month === enrollMonth && Number(rec.year) === enrollYear) {
+          rec.razorpayPaymentId = s.razorpayPaymentId || null;
+        }
+        if (!rec.razorpayPaymentId && rec.notes) {
+          const rzpMatch = String(rec.notes).match(/Razorpay\s*-\s*([A-Za-z0-9_\-]+)/i);
+          if (rzpMatch) rec.razorpayPaymentId = rzpMatch[1];
+          const refMatch = String(rec.notes).match(/\b(MANUAL|OFFLINE|PENDING)-[A-Za-z0-9_\-]+/);
+          if (!rec.razorpayPaymentId && refMatch) rec.razorpayPaymentId = refMatch[0];
+        }
+        return rec;
+      });
+
+      setStudentFees(fees);
+    } catch (error) {
+      console.error('Failed to load fee history:', error);
+    } finally {
+      setHistoryLoading(false);
+    }
+  };
   
   // Initialize current month/year
   useEffect(() => {
@@ -54,6 +100,32 @@ export const Fees = () => {
     [students]
   );
 
+  // Compute fee status for a student: 'paid' | 'pending' | 'not-billed'
+  const getFeeStatus = (s) => {
+    const sid = s._id || s.id;
+    const record = monthFees.find(f => String(f.studentId) === String(sid));
+
+    const feeStartParts = (s.feeStartMonth || '').trim().split(/\s+/);
+    const feeStartMonthName = feeStartParts[0] || '';
+    const feeStartYear = feeStartParts[1] ? Number(feeStartParts[1]) : (s.feeStartDate ? new Date(s.feeStartDate).getFullYear() : null);
+    const isEnrollmentMonth = feeStartMonthName === feeMonth && feeStartYear === Number(feeYear);
+
+    let isPaid = record && record.status === 'Paid';
+    if (!record && isEnrollmentMonth && s.paymentStatus === 'Completed') {
+      isPaid = true;
+    }
+    if (!record && !isEnrollmentMonth) {
+      return 'not-billed';
+    }
+    return isPaid ? 'paid' : 'pending';
+  };
+
+  // Apply the selected filter to the active students
+  const filteredStudents = useMemo(() => {
+    if (statusFilter === 'all') return activeStudents;
+    return activeStudents.filter(s => getFeeStatus(s) === statusFilter);
+  }, [activeStudents, statusFilter, monthFees, feeMonth, feeYear]);
+
   const toggleFeeStatus = async (studentId, currentStatus) => {
     const newStatus = currentStatus === 'Paid' ? 'Pending' : 'Paid';
     try {
@@ -82,6 +154,7 @@ export const Fees = () => {
         amount,
         status: newStatus,
         paymentMethod: newStatus === 'Paid' ? method : null,
+        razorpayPaymentId: newStatus === 'Paid' ? `MANUAL-${Date.now()}` : null,
       };
       
       await api.post(`/enrollment/students/${studentId}/fees`, payload);
@@ -123,36 +196,18 @@ export const Fees = () => {
     let notBilledCount = 0;
 
     activeStudents.forEach(s => {
-      const sid = s._id || s.id;
-      // Use String() to safely compare ObjectId vs string
-      const record = monthFees.find(f => String(f.studentId) === String(sid));
       const monthlyFee = FEES_MONTHLY[s.classType] || 2500;
-      
-      // Check if this is the enrollment month (feeStartMonth is always set reliably)
-      const isEnrollmentMonth = 
-        s.feeStartMonth === feeMonth && 
-        s.feeStartDate && 
-        new Date(s.feeStartDate).getFullYear() === Number(feeYear);
-      
-      let isPaid = record && record.status === 'Paid';
-      
-      // If no fee record exists but this is the enrollment month and admission is paid
-      if (!record && isEnrollmentMonth && s.paymentStatus === 'Completed') {
-        isPaid = true;
-      }
-      
-      // If no fee record exists and it's not the enrollment month → not billed yet
-      const isNotBilled = !record && !isEnrollmentMonth;
-      
-      if (isNotBilled) {
+      const status = getFeeStatus(s);
+
+      if (status === 'not-billed') {
         notBilledCount++;
         // Don't add to total if not billed
         return;
       }
-      
+
       totalAmt += monthlyFee;
-      
-      if (isPaid) {
+
+      if (status === 'paid') {
         paidAmt += monthlyFee;
         paidCount++;
       } else {
@@ -169,7 +224,7 @@ export const Fees = () => {
       notBilledCount,
       totalStudents: activeStudents.length
     };
-  }, [activeStudents, monthFees, feeMonth, feeYear]);
+  }, [activeStudents, monthFees, feeMonth, feeYear, getFeeStatus]);
 
   const isLoading = studentsLoading || feesLoading;
 
@@ -227,6 +282,28 @@ export const Fees = () => {
         </div>
       </div>
 
+      {/* Status filter */}
+      <div className="flex gap-2 flex-wrap">
+        {[
+          { key: 'all', label: `All (${stats.totalStudents})` },
+          { key: 'paid', label: `Paid (${stats.paidCount})` },
+          { key: 'pending', label: `Pending (${stats.pendingCount})` },
+          { key: 'not-billed', label: `Not Billed (${stats.notBilledCount})` },
+        ].map((f) => (
+          <button
+            key={f.key}
+            onClick={() => setStatusFilter(f.key)}
+            className={`px-4 py-2 rounded-full text-sm font-bold border-2 transition-colors ${
+              statusFilter === f.key
+                ? 'bg-secondary text-white border-secondary'
+                : 'bg-white text-muted border-border hover:border-secondary hover:text-secondary'
+            }`}
+          >
+            {f.label}
+          </button>
+        ))}
+      </div>
+
       <div className="card overflow-hidden">
         <Table
           columns={[
@@ -239,7 +316,7 @@ export const Fees = () => {
             { key: 'paidOn', title: 'Paid On' },
             { key: 'action', title: 'Action' },
           ]}
-          data={activeStudents}
+          data={filteredStudents}
           isLoading={isLoading}
           emptyMessage="No active or paused students found."
           renderRow={(s) => {
@@ -247,25 +324,15 @@ export const Fees = () => {
             // Use String() to safely compare ObjectId vs string
             const record = monthFees.find(f => String(f.studentId) === String(sid));
             
-            // ═══ FIX: Use only feeStartMonth - it is always reliably set on enrollment ═══
-            const isEnrollmentMonth = 
-              s.feeStartMonth === feeMonth && 
-              s.feeStartDate && 
-              new Date(s.feeStartDate).getFullYear() === Number(feeYear);
+            // ═══ FIX: Parse feeStartMonth ("June 2026") → month name + year ═══
+            const feeStartParts = (s.feeStartMonth || '').trim().split(/\s+/);
+            const feeStartMonthName = feeStartParts[0] || '';
+            const feeStartYear = feeStartParts[1] ? Number(feeStartParts[1]) : (s.feeStartDate ? new Date(s.feeStartDate).getFullYear() : null);
+            const isEnrollmentMonth = feeStartMonthName === feeMonth && feeStartYear === Number(feeYear);
             
-            // ═══ FIX: Determine if fee is paid ═══
-            let isPaid = record && record.status === 'Paid';
-            let isNotBilled = false;
-            
-            // If no fee record exists but this is the enrollment month and admission is paid
-            if (!record && isEnrollmentMonth && s.paymentStatus === 'Completed') {
-              isPaid = true;
-            }
-            
-            // If no fee record exists and it's not the enrollment month → not billed yet
-            if (!record && !isEnrollmentMonth) {
-              isNotBilled = true;
-            }
+            const feeStatus = getFeeStatus(s);
+            const isPaid = feeStatus === 'paid';
+            const isNotBilled = feeStatus === 'not-billed';
             
             const mFee = FEES_MONTHLY[s.classType] || 2500;
             const kitDue = s.kitOptIn && !s.kitPaid ? KIT_FEE : 0;
@@ -318,6 +385,13 @@ export const Fees = () => {
                    '—'}
                 </td>
                 <td className="px-4 py-3 text-sm whitespace-nowrap">
+                  <button 
+                    onClick={() => openHistory(s)}
+                    title="View Full Payment History"
+                    className="text-xs font-bold px-2 py-1.5 border-2 border-border text-muted hover:border-blue hover:text-blue rounded-lg transition-colors mr-1"
+                  >
+                    🧾 History
+                  </button>
                   {isNotBilled ? (
                     <span className="text-xs text-muted">Not billed yet</span>
                   ) : isPaid ? (
@@ -350,6 +424,64 @@ export const Fees = () => {
           }}
         />
       </div>
+
+      {/* ─── PAYMENT HISTORY MODAL ─────────────────────────────────── */}
+      <Modal
+        isOpen={!!historyStudent}
+        onClose={() => setHistoryStudent(null)}
+        title={`${historyStudent?.childName || 'Student'} — Fee History`}
+        subtitle={historyStudent ? `${historyStudent.enrollmentId} · ${historyStudent.parentName} · ${historyStudent.contact1}` : ''}
+        maxWidth="max-w-3xl"
+      >
+        {historyLoading ? (
+          <div className="flex justify-center py-12">
+            <div className="w-7 h-7 border-4 border-primary border-t-transparent rounded-full animate-spin" />
+          </div>
+        ) : studentFees.length === 0 ? (
+          <div className="text-center text-muted py-12 text-sm">No fee records found for this student.</div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="bg-gray-50">
+                  <th className="px-3 py-2 text-left font-bold text-xs uppercase tracking-wider text-muted border-b border-border">Month</th>
+                  <th className="px-3 py-2 text-left font-bold text-xs uppercase tracking-wider text-muted border-b border-border">Amount</th>
+                  <th className="px-3 py-2 text-left font-bold text-xs uppercase tracking-wider text-muted border-b border-border">Status</th>
+                  <th className="px-3 py-2 text-left font-bold text-xs uppercase tracking-wider text-muted border-b border-border">Method</th>
+                  <th className="px-3 py-2 text-left font-bold text-xs uppercase tracking-wider text-muted border-b border-border">Order ID</th>
+                  <th className="px-3 py-2 text-left font-bold text-xs uppercase tracking-wider text-muted border-b border-border">Payment ID</th>
+                  <th className="px-3 py-2 text-left font-bold text-xs uppercase tracking-wider text-muted border-b border-border">Paid On</th>
+                </tr>
+              </thead>
+              <tbody>
+                {studentFees.map((f) => (
+                  <tr key={f._id} className="border-b border-slate-50 last:border-b-0">
+                    <td className="px-3 py-2.5 font-semibold whitespace-nowrap">{f.month} {f.year}</td>
+                    <td className="px-3 py-2.5">₹{Number(f.amount || 0).toLocaleString('en-IN')}</td>
+                    <td className="px-3 py-2.5">
+                      <span className={`px-2.5 py-1 rounded-full text-xs font-bold ${
+                        f.status === 'Paid' ? 'bg-green/10 text-green-700' : 'bg-red/10 text-red-700'
+                      }`}>
+                        {f.status}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2.5">{f.paymentMethod || '—'}</td>
+                    <td className="px-3 py-2.5">
+                      {f.razorpayOrderId ? <span className="font-mono text-xs">{f.razorpayOrderId}</span> : '—'}
+                    </td>
+                    <td className="px-3 py-2.5">
+                      {f.razorpayPaymentId ? <span className="font-mono text-xs">{f.razorpayPaymentId}</span> : '—'}
+                    </td>
+                    <td className="px-3 py-2.5 text-xs text-muted whitespace-nowrap">
+                      {f.paidAt ? new Date(f.paidAt).toLocaleString('en-IN') : '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 };

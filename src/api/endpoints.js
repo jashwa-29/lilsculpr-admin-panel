@@ -71,5 +71,14 @@ export const endpoints = {
     getById: (id) => apiClient.get(`/special-course/admin/registrations/${id}`),
     getStats: () => apiClient.get('/special-course/admin/statistics'),
     expire: (data) => apiClient.post('/special-course/admin/expire-registration', data),
+  },
+  workshopManager: {
+    getAll: (params) => apiClient.get('/workshops', { params }),
+    getActive: () => apiClient.get('/workshops/active'),
+    getById: (id) => apiClient.get(`/workshops/${id}`),
+    create: (data) => apiClient.post('/workshops', data),
+    update: (id, data) => apiClient.put(`/workshops/${id}`, data),
+    delete: (id) => apiClient.delete(`/workshops/${id}`),
+    uploadImage: (formData) => apiClient.postFormData('/workshops/upload-image', formData),
   }
 };

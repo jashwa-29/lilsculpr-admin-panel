@@ -25,6 +25,15 @@ export const updateCompensationStatus = createAsyncThunk(
   }
 );
 
+// Admin: manually book a compensation class on any date (no token required)
+export const createManualCompensation = createAsyncThunk(
+  'compensations/createManual',
+  async ({ studentId, date, status }) => {
+    const response = await api.post('/enrollment/compensations/manual', { studentId, date, status });
+    return response.data;
+  }
+);
+
 const initialState = {
   records: [],
   stats: {
@@ -62,8 +71,15 @@ const compensationSlice = createSlice({
         state.stats = action.payload.data;
       })
       .addCase(updateCompensationStatus.fulfilled, (state, action) => {
-        const index = state.records.findIndex(r => r._id === action.payload.compensation._id);
-        if (index !== -1) state.records[index] = action.payload.compensation;
+        const index = state.records.findIndex(r => r._id === action.payload.compensation?._id || r._id === action.payload.data?._id);
+        const updated = action.payload.compensation || action.payload.data;
+        if (index !== -1 && updated) state.records[index] = updated;
+      })
+      .addCase(createManualCompensation.fulfilled, (state, action) => {
+        const record = action.payload.data;
+        if (record && !state.records.some(r => r._id === record._id)) {
+          state.records.unshift(record);
+        }
       });
   }
 });

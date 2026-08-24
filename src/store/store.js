@@ -5,6 +5,7 @@ import birthdayReducer from './slices/birthdaySlice';
 import compensationReducer from './slices/compensationSlice';
 import compensationRequestReducer from './slices/compensationRequestSlice';
 import feeReducer from './slices/feeSlice';
+import flexiBatchReducer from './slices/flexiBatchSlice';
 import galleryReducer from './slices/gallerySlice';
 import studentReducer from './slices/studentSlice';
 import waitlistReducer from './slices/waitlistSlice';
@@ -18,6 +19,7 @@ export const store = configureStore({
     compensations: compensationReducer,
     compensationRequests: compensationRequestReducer,
     fees: feeReducer,
+    flexiBatches: flexiBatchReducer,
     gallery: galleryReducer,
     students: studentReducer,
     waitlist: waitlistReducer,
