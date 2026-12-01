@@ -111,6 +111,11 @@ export const endpoints = {
     createCategory: (data) => apiClient.post('/categories/admin', data),
     updateCategory: (id, data) => apiClient.put(`/categories/admin/${id}`, data),
     deleteCategory: (id) => apiClient.delete(`/categories/admin/${id}`),
+
+    // Orders management (Admin)
+    getOrdersAdmin: (params) => apiClient.get('/shop/admin/orders', { params }),
+    getOrderAdmin: (orderId) => apiClient.get(`/shop/admin/orders/${orderId}`),
+    updateOrderStatus: (orderId, data) => apiClient.put(`/shop/admin/orders/${orderId}/status`, data),
   },
   delivery: {
     getSettings: () => apiClient.get('/delivery/admin/settings'),

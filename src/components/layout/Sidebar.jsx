@@ -20,6 +20,7 @@ export const Sidebar = ({ isOpen = false, onClose }) => {
     { name: 'Flexi-Batches', path: '/flexi-batches', icon: '🔀' },
     { name: 'Manage Gallery', path: '/gallery', icon: '🖼️' },
     { name: 'Shop Products', path: '/shop', icon: '🛒' },
+    { name: 'Shop Orders', path: '/shop/orders', icon: '📦' },
     { name: 'Shop Categories', path: '/shop/categories', icon: '🏷️' },
     { name: 'Delivery Charges', path: '/shop/delivery', icon: '🚚' },
     { name: 'Manage Blogs', path: '/blogs', icon: '📰' },
