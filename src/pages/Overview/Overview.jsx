@@ -59,11 +59,13 @@ export const Overview = () => {
   const progressColor =
     collectionRate >= 80 ? 'bg-green-500' : collectionRate >= 50 ? 'bg-yellow-500' : 'bg-red-500';
 
-  // Expected fees for the current month based on active students (for comparison)
-  const currentMonthExpected = validStudents.reduce((sum, s) => {
-    const monthlyFee = FEES_MONTHLY[s.classType] || 2500;
-    return sum + monthlyFee;
-  }, 0);
+  // Expected fees for the current month based on active students only (paused excluded)
+  const currentMonthExpected = validStudents
+    .filter(s => s.status === 'active' && s.enrollmentStatus !== 'paused')
+    .reduce((sum, s) => {
+      const monthlyFee = FEES_MONTHLY[s.classType] || 2500;
+      return sum + monthlyFee;
+    }, 0);
 
   return (
     <div className="space-y-8">

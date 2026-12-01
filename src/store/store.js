@@ -10,6 +10,8 @@ import galleryReducer from './slices/gallerySlice';
 import studentReducer from './slices/studentSlice';
 import waitlistReducer from './slices/waitlistSlice';
 import workshopReducer from './slices/workshopSlice';
+import shopReducer from './slices/shopSlice';
+import deliveryReducer from './slices/deliverySlice';
 
 export const store = configureStore({
   reducer: {
@@ -24,5 +26,7 @@ export const store = configureStore({
     students: studentReducer,
     waitlist: waitlistReducer,
     workshops: workshopReducer,
+    shop: shopReducer,
+    delivery: deliveryReducer,
   },
 });

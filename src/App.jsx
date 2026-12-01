@@ -23,6 +23,10 @@ import { FlexiBatches } from "./pages/FlexiBatches/FlexiBatches";
 import { GalleryManagement } from "./pages/Gallery/GalleryManagement";
 import { Workshops } from "./pages/Workshops/Workshops";
 import { WorkshopManager } from "./pages/WorkshopManager/WorkshopManager";
+import { Blogs } from "./pages/Blogs/Blogs";
+import { ShopProducts } from "./pages/Shop/ShopProducts";
+import { ShopCategories } from "./pages/Shop/ShopCategories";
+import { DeliveryCharges } from "./pages/Shop/DeliveryCharges";
 import Login from "./pages/Login";
 
 function App() {
@@ -47,6 +51,10 @@ function App() {
             <Route path="/gallery" element={<ProtectedRoute><Layout title="Manage Gallery"><GalleryManagement /></Layout></ProtectedRoute>} />
             <Route path="/workshops" element={<ProtectedRoute><Layout title="Workshop Registrations"><Workshops /></Layout></ProtectedRoute>} />
             <Route path="/workshop-manager" element={<ProtectedRoute><Layout title="Workshop Manager"><WorkshopManager /></Layout></ProtectedRoute>} />
+            <Route path="/blogs" element={<ProtectedRoute><Layout title="Manage Blogs"><Blogs /></Layout></ProtectedRoute>} />
+            <Route path="/shop" element={<ProtectedRoute><Layout title="Shop Products"><ShopProducts /></Layout></ProtectedRoute>} />
+            <Route path="/shop/categories" element={<ProtectedRoute><Layout title="Shop Categories"><ShopCategories /></Layout></ProtectedRoute>} />
+            <Route path="/shop/delivery" element={<ProtectedRoute><Layout title="Delivery Charges"><DeliveryCharges /></Layout></ProtectedRoute>} />
             <Route path="/certificate" element={<ProtectedRoute><Certificate /></ProtectedRoute>} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

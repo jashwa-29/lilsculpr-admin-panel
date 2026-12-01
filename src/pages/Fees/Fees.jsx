@@ -94,9 +94,9 @@ export const Fees = () => {
     }
   }, [feeMonth, feeYear, dispatch]);
 
-  // ═══ FIX: Include both 'active' and 'paused' students, exclude 'cancelled' and 'deleted' ═══
+  // ═══ Only 'active' students are billed/tracked — paused students are excluded ═══
   const activeStudents = useMemo(() => 
-    students.filter(s => s.status === 'active' || s.status === 'paused'), 
+    students.filter(s => s.status === 'active' && s.enrollmentStatus !== 'paused'), 
     [students]
   );
 
@@ -187,7 +187,7 @@ export const Fees = () => {
     window.open(`https://wa.me/91${student.contact1.replace(/\D/g,'')}?text=${msg}`,'_blank');
   };
 
-  // ═══ FIX: Calculate stats using activeStudents (not all students) ═══
+  // ═══ FIX: Calculate stats using activeStudents (paused students excluded) ═══
   const stats = useMemo(() => {
     let paidAmt = 0;
     let totalAmt = 0;
@@ -318,7 +318,7 @@ export const Fees = () => {
           ]}
           data={filteredStudents}
           isLoading={isLoading}
-          emptyMessage="No active or paused students found."
+          emptyMessage="No active students found."
           renderRow={(s) => {
             const sid = s._id || s.id;
             // Use String() to safely compare ObjectId vs string
@@ -346,11 +346,6 @@ export const Fees = () => {
                 <td className="px-4 py-3">
                   <div className="font-semibold text-sm">{s.childName}</div>
                   <div className="text-xs text-muted">{s.parentName} · {s.contact1}</div>
-                  {s.status === 'paused' && (
-                    <span className="text-xs bg-yellow-100 text-yellow-800 px-2 py-0.5 rounded-full mt-1 inline-block">
-                      ⏸️ Paused
-                    </span>
-                  )}
                   {isEnrollmentMonth && (
                     <span className="text-xs bg-blue-100 text-blue-800 px-2 py-0.5 rounded-full mt-1 inline-block ml-1">
                       📌 Enrollment Month

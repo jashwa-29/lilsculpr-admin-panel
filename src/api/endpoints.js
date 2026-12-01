@@ -80,5 +80,45 @@ export const endpoints = {
     update: (id, data) => apiClient.put(`/workshops/${id}`, data),
     delete: (id) => apiClient.delete(`/workshops/${id}`),
     uploadImage: (formData) => apiClient.postFormData('/workshops/upload-image', formData),
+  },
+  blogs: {
+    // Public
+    getPublished: (params) => api.get('/blogs', { params }),
+    
+    // Admin
+    getAllAdmin: () => apiClient.get('/blogs/admin/all'),
+    create: (data) => apiClient.post('/blogs/admin', data),
+    update: (id, data) => apiClient.put(`/blogs/admin/${id}`, data),
+    delete: (id) => apiClient.delete(`/blogs/admin/${id}`),
+    uploadImage: (formData) => apiClient.postFormData('/blogs/admin/upload-image', formData),
+  },
+  shop: {
+    // Public
+    getProducts: (category = null) => {
+      const url = category && category !== 'all' ? `/products?category=${category}` : '/products';
+      return api.get(url);
+    },
+    getCategories: () => api.get('/products/categories'),
+
+    // Admin (Protected)
+    getAllAdmin: () => apiClient.get('/products/admin/all'),
+    getCategoriesAdmin: () => apiClient.get('/categories/admin/all'),
+    create: (formData) => apiClient.postFormData('/products/admin', formData),
+    update: (id, formData) => apiClient.putFormData(`/products/admin/${id}`, formData),
+    delete: (id) => apiClient.delete(`/products/admin/${id}`),
+
+    // Category management
+    createCategory: (data) => apiClient.post('/categories/admin', data),
+    updateCategory: (id, data) => apiClient.put(`/categories/admin/${id}`, data),
+    deleteCategory: (id) => apiClient.delete(`/categories/admin/${id}`),
+  },
+  delivery: {
+    getSettings: () => apiClient.get('/delivery/admin/settings'),
+    updateSettings: (data) => apiClient.put('/delivery/admin/settings', data),
+    getZones: () => apiClient.get('/delivery/admin/zones'),
+    createZone: (data) => apiClient.post('/delivery/admin/zones', data),
+    updateZone: (id, data) => apiClient.put(`/delivery/admin/zones/${id}`, data),
+    deleteZone: (id) => apiClient.delete(`/delivery/admin/zones/${id}`),
+    preview: (data) => apiClient.post('/delivery/admin/preview', data),
   }
 };
